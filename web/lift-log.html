@@ -30,6 +30,7 @@
   --pr-ink: #231a00;
   --danger: #bf2f29;
   --danger-soft: #fae2e0;
+  --danger-ink: #ffffff;
   --knob: #ffffff;
   --scrim: rgba(12, 17, 26, .42);
   --shadow: 0 1px 2px rgba(18, 24, 34, .06), 0 6px 20px rgba(18, 24, 34, .07);
@@ -48,7 +49,7 @@
     --bg: #0e1117; --surface: #171b23; --sunk: #222834; --ink: #e7ebf2; --muted: #9ba6b6; --faint: #7a8494;
     --line: #2b313d; --accent: #6b9bf5; --accent-ink: #0a1020; --accent-soft: #1c2b4a; --done: #4cc47f;
     --done-ink: #06140c; --done-soft: #15301f; --pr: #f5c518; --pr-fill: #f5c518; --pr-ink: #231a00;
-    --danger: #f06a62; --danger-soft: #3b1a19; --knob: #ffffff; --scrim: rgba(0, 0, 0, .6);
+    --danger: #f06a62; --danger-soft: #3b1a19; --danger-ink: #1c0706; --knob: #ffffff; --scrim: rgba(0, 0, 0, .6);
     --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
     --plate-blue: #3d78e6; --plate-white: #dfe2e6;
     color-scheme: dark;
@@ -58,7 +59,7 @@
   --bg: #0e1117; --surface: #171b23; --sunk: #222834; --ink: #e7ebf2; --muted: #9ba6b6; --faint: #7a8494;
   --line: #2b313d; --accent: #6b9bf5; --accent-ink: #0a1020; --accent-soft: #1c2b4a; --done: #4cc47f;
   --done-ink: #06140c; --done-soft: #15301f; --pr: #f5c518; --pr-fill: #f5c518; --pr-ink: #231a00;
-  --danger: #f06a62; --danger-soft: #3b1a19; --knob: #ffffff; --scrim: rgba(0, 0, 0, .6);
+  --danger: #f06a62; --danger-soft: #3b1a19; --danger-ink: #1c0706; --knob: #ffffff; --scrim: rgba(0, 0, 0, .6);
   --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
   --plate-blue: #3d78e6; --plate-white: #dfe2e6;
   color-scheme: dark;
@@ -175,7 +176,15 @@ h3 { font-size: 1.65rem; font-weight: 700; line-height: 1.05; text-transform: up
 .sets-head { font-size: .7rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--faint); padding-bottom: 2px; }
 .sets-head span:nth-child(n+3) { text-align: center; }
 .sets-head .icon { width: 16px; height: 16px; display: block; margin: 0 auto; }
-.set-row { border-radius: 9px; padding: 3px 0; transition: background .15s; }
+.set-row { position: relative; border-radius: 9px; padding: 3px 0; background: var(--surface); transition: background .15s; }
+/* Swipe a set left to delete it: the row slides over a red Delete, which turns solid once
+   letting go would delete */
+.swipe { position: relative; border-radius: 9px; overflow: hidden; touch-action: pan-y pinch-zoom; }
+.swipe-bg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding-right: 16px; border-radius: 9px; background: var(--danger-soft); color: var(--danger); font-weight: 700; opacity: 0; }
+.swipe-bg .icon { width: 20px; height: 20px; }
+.swipe.sliding { user-select: none; -webkit-user-select: none; }
+.swipe.sliding .swipe-bg { opacity: 1; }
+.swipe.armed .swipe-bg { background: var(--danger); color: var(--danger-ink); }
 .set-row.done { background: var(--done-soft); }
 .set-tag { display: grid; place-items: center; height: 32px; border-radius: 8px; font-family: var(--display); font-weight: 700; font-size: 1.05rem; background: var(--sunk); font-variant-numeric: tabular-nums; }
 .set-tag.t-w { color: var(--pr); }
@@ -487,7 +496,7 @@ select.text-in { appearance: none; -webkit-appearance: none; background-image: l
   const ACTIVE_KEY = 'lift-log.active.v1';
   const OUTBOX_KEY = 'lift-log.outbox.v1';
   const UI_KEY = 'lift-log.ui.v1';
-  const DEFAULTS = { unit: 'kg', rest: 120, sound: true, wake: true, metro: true, bpm: 60 };
+  const DEFAULTS = { unit: 'kg', rest: 120, sound: true, wake: true, metro: true, bpm: 60, playSilent: false };
   const S = { settings: { ...DEFAULTS }, exercises: {}, routines: {}, workouts: {}, active: null };
   const ui = { tab: 'workout', view: 'tabs', exQ: '', exM: '' };
   let outbox = {};
@@ -542,6 +551,7 @@ select.text-in { appearance: none; -webkit-appearance: none; background-image: l
     return {
       unit: d.unit === 'lb' ? 'lb' : 'kg', rest: rest == null ? DEFAULTS.rest : Math.max(0, Math.min(600, rest)), sound: d.sound !== false, wake: d.wake !== false,
       metro: d.metro !== false, bpm: bpm == null ? DEFAULTS.bpm : Math.max(30, Math.min(180, Math.round(bpm))),
+      playSilent: d.playSilent === true,
     };
   }
   const CLEAN = { workouts: cleanWorkout, routines: cleanRoutine, exercises: cleanExercise };
@@ -1039,13 +1049,16 @@ select.text-in { appearance: none; -webkit-appearance: none; background-image: l
     const el = document.activeElement;
     return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT');
   };
-  // Changes from another device wait while you type, so the keyboard doesn't close under you
+  // Changes from another device wait while you type or swipe a set, so the keyboard doesn't
+  // close and the row doesn't vanish under your finger
+  let swiping = false;
+  const holdRender = () => typing() || swiping;
   function scheduleRender() {
     if (renderWanted) return;
     renderWanted = true;
-    setTimeout(() => { if (renderWanted && !typing()) render(); }, 30);
+    setTimeout(() => { if (renderWanted && !holdRender()) render(); }, 30);
   }
-  document.addEventListener('focusout', () => setTimeout(() => { if (renderWanted && !typing()) render(); }, 60));
+  document.addEventListener('focusout', () => setTimeout(() => { if (renderWanted && !holdRender()) render(); }, 60));
 
   function captureFocus() {
     const el = document.activeElement;
@@ -1443,7 +1456,123 @@ select.text-in { appearance: none; -webkit-appearance: none; background-image: l
       }, icon(timing ? 'stop' : 'play')));
     }
     cells.push(h('button', { class: 'check', 'aria-pressed': s.done ? 'true' : 'false', 'aria-label': s.done ? 'Set ' + label + ' done. Tap to undo' : 'Mark set ' + label + ' done', onclick: () => toggleDone(i, j) }, icon('check')));
-    return h('div', { class: 'set-row' + (s.done ? ' done' : '') + (pr.length ? ' pr' : '') + (timing ? ' timing' : '') }, cells);
+    const row = h('div', { class: 'set-row' + (s.done ? ' done' : '') + (pr.length ? ' pr' : '') + (timing ? ' timing' : '') }, cells);
+    const wrap = h('div', { class: 'swipe' }, h('div', { class: 'swipe-bg', 'aria-hidden': 'true' }, icon('trash'), h('span', { text: 'Delete' })), row);
+    swipeToDelete(wrap, row, () => deleteSet(s));
+    return wrap;
+  }
+  // Right to left only. A move that starts sideways slides the row; one that starts up or down
+  // scrolls the page. Letting go past 60% of the row's width deletes the set; anything short of
+  // that slides it back.
+  const SWIPE_DELETE = 0.6;
+  function swipeToDelete(wrap, row, onDelete) {
+    let on = false, x0 = 0, y0 = 0, dx = 0, w = 0, mode = null;
+    const slide = (x, animate) => {
+      row.style.transition = animate ? 'transform .2s ease' : 'none';
+      row.style.transform = x ? 'translateX(' + x + 'px)' : '';
+    };
+    const start = (x, y) => { on = true; x0 = x; y0 = y; dx = 0; mode = null; w = wrap.offsetWidth; };
+    // True once the gesture is a swipe, so the page mustn't scroll with it
+    const move = (x, y) => {
+      if (!on) return false;
+      const mx = x - x0, my = y - y0;
+      if (!mode) {
+        if (Math.abs(mx) < 8 && Math.abs(my) < 8) return false;
+        mode = mx < 0 && Math.abs(mx) > Math.abs(my) ? 'swipe' : 'skip';
+        if (mode === 'swipe') {
+          swiping = true;
+          wrap.classList.add('sliding');
+          // A field still focused on this row would keep the keyboard up, and once the set is
+          // deleted the focus would move to the next set's field
+          if (wrap.contains(document.activeElement)) document.activeElement.blur();
+        }
+      }
+      if (mode !== 'swipe') return false;
+      dx = Math.min(0, mx);
+      slide(dx, false);
+      wrap.classList.toggle('armed', -dx >= w * SWIPE_DELETE);
+      return true;
+    };
+    // On a phone, the browser takes over a finger that drifts up or down as a scroll and cancels
+    // it, which snapped the row back mid-swipe. Touch events let the page claim the finger as
+    // soon as the move is sideways; mouse uses pointer events.
+    let touchId = null;
+    const ours = (list) => { for (const t of list) if (t.identifier === touchId) return t; return null; };
+    wrap.addEventListener('touchstart', (e) => {
+      if (touchId !== null) return;
+      const t = e.changedTouches[0];
+      touchId = t.identifier;
+      start(t.clientX, t.clientY);
+    }, { passive: true });
+    wrap.addEventListener('touchmove', (e) => {
+      const t = ours(e.changedTouches);
+      if (t && move(t.clientX, t.clientY) && e.cancelable) e.preventDefault();
+    }, { passive: false });
+    const touchEnd = (e) => {
+      if (!ours(e.changedTouches)) return;
+      touchId = null;
+      end(e.type === 'touchend');
+    };
+    wrap.addEventListener('touchend', touchEnd);
+    wrap.addEventListener('touchcancel', touchEnd);
+    let mouseId = null;
+    wrap.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0 || on) return;
+      mouseId = e.pointerId;
+      start(e.clientX, e.clientY);
+    });
+    wrap.addEventListener('pointermove', (e) => {
+      if (e.pointerId === mouseId && move(e.clientX, e.clientY)) { try { wrap.setPointerCapture(mouseId); } catch (_) {} }
+    });
+    const mouseEnd = (e) => {
+      if (e.pointerId !== mouseId) return;
+      mouseId = null;
+      end(e.type === 'pointerup');
+    };
+    wrap.addEventListener('pointerup', mouseEnd);
+    wrap.addEventListener('pointercancel', mouseEnd);
+    function end(released) {
+      if (!on) return;
+      on = false;
+      if (mode !== 'swipe') { mode = null; return; }
+      mode = null;
+      swallowClick();
+      if (released && -dx >= w * SWIPE_DELETE) {
+        slide(-w, true);
+        setTimeout(() => { swiping = false; onDelete(); }, 200);
+      } else {
+        wrap.classList.remove('armed');
+        slide(0, true);
+        setTimeout(() => {
+          wrap.classList.remove('sliding');
+          row.style.transition = '';
+          swiping = false;
+          if (renderWanted && !holdRender()) render();
+        }, 200);
+      }
+    }
+  }
+  // A swipe that ends over a button or field mustn't also count as a tap on it
+  function swallowClick() {
+    const stop = (e) => { e.stopPropagation(); e.preventDefault(); };
+    window.addEventListener('click', stop, true);
+    setTimeout(() => window.removeEventListener('click', stop, true), 400);
+  }
+  // Deletes the set wherever it is now, with Undo
+  function deleteSet(s) {
+    const a = S.active;
+    const it = a && a.items.find((x) => x.sets.includes(s));
+    if (!it) { render(); return; }
+    const j = it.sets.indexOf(s);
+    it.sets.splice(j, 1);
+    touchActive();
+    render();
+    toast('Set deleted', () => {
+      if (S.active !== a || !a.items.includes(it)) return;
+      it.sets.splice(Math.min(j, it.sets.length), 0, s);
+      touchActive();
+      render();
+    });
   }
   function cellInput(field, i, j, value, ph, mode, label) {
     return h('input', {
@@ -1546,13 +1675,7 @@ select.text-in { appearance: none; -webkit-appearance: none; background-image: l
             h('span', { class: 'set-tag t-' + t, style: 'width:34px', 'aria-hidden': 'true' }, t === 'n' ? '1' : t.toUpperCase()),
             h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: SET_NAMES[t] }), h('span', { class: 'row-sub', text: SET_HINT[t] })),
             s.t === t ? h('span', { class: 'check-mark' }, icon('check')) : null))),
-          h('button', { class: 'btn btn-danger btn-block', onclick: () => {
-            const removed = it.sets.splice(j, 1)[0];
-            touchActive();
-            closeSheet();
-            render();
-            toast('Set deleted', () => { it.sets.splice(j, 0, removed); touchActive(); render(); });
-          } }, icon('trash'), 'Delete set'),
+          h('button', { class: 'btn btn-danger btn-block', onclick: () => { closeSheet(); deleteSet(s); } }, icon('trash'), 'Delete set'),
         ],
       };
     };
@@ -1739,14 +1862,83 @@ select.text-in { appearance: none; -webkit-appearance: none; background-image: l
       $('rest-left').textContent = 'Next set';
     }
   }
+  // A page may only start sound from a finished tap or a key press (on iPhone, not from the
+  // moment a finger lands), and iPhone stops it ('interrupted') when the phone locks or you
+  // switch apps. So every tap during a workout turns the sound back on if it has stopped.
   let actx = null;
+  function wakeAudio() {
+    const p = actx.resume();
+    if (p && p.catch) p.catch(() => {});
+  }
   function unlockAudio() {
+    silentStart();
     try {
-      if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
-      if (actx.state === 'suspended') actx.resume();
+      if (!actx || actx.state === 'closed') actx = new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'running') return;
+      wakeAudio();
+      // A silent sound played during the tap is what lets older iPhones play later ones
+      const b = actx.createBufferSource();
+      b.buffer = actx.createBuffer(1, 1, 22050);
+      b.connect(actx.destination);
+      b.start(0);
     } catch (e) {}
   }
-  document.addEventListener('pointerdown', () => { if (S.active) { unlockAudio(); requestWake(); } }, { passive: true });
+  ['touchend', 'click', 'keydown'].forEach((type) => document.addEventListener(type, () => {
+    if (S.active) { unlockAudio(); requestWake(); }
+  }, { capture: true, passive: true }));
+  // With no workout open (and no sound test playing), the sound is switched off so the page
+  // doesn't hold on to the phone's audio
+  let soundTestUntil = 0;
+  function quietAudio() {
+    silentStop();
+    try { if (actx && actx.state === 'running') { const p = actx.suspend(); if (p && p.catch) p.catch(() => {}); } } catch (e) {}
+  }
+
+  /* Play in Silent mode (iPhone). Safari mutes a web page's sound in Silent mode unless the
+     page plays like a music player, which also pauses music from other apps. Safari's audio
+     session setting does that, but Safari ignores it in an embedded page (as on claude.ai),
+     so there a silent looping track does the same job. Only Safari has the setting, and only
+     iPhone mutes pages in Silent mode, so the option shows only where the setting exists. */
+  const canPlaySilent = 'audioSession' in navigator;
+  let silentTrack = null;
+  let silentHow = null; // 'session', 'track', or 'failed' when the track wasn't allowed to play
+  function silentWav() {
+    // One second of silence: 8 kHz, mono, 16-bit
+    const n = 8000;
+    const v = new DataView(new ArrayBuffer(44 + n * 2));
+    const tag = (at, s) => { for (let i = 0; i < 4; i++) v.setUint8(at + i, s.charCodeAt(i)); };
+    tag(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); tag(8, 'WAVE'); tag(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    tag(36, 'data'); v.setUint32(40, n * 2, true);
+    return URL.createObjectURL(new Blob([v.buffer], { type: 'audio/wav' }));
+  }
+  function silentMode() {
+    if (!canPlaySilent) return;
+    const on = S.settings.playSilent;
+    let took = false;
+    try {
+      const want = on ? 'playback' : 'auto';
+      if (navigator.audioSession.type !== want) navigator.audioSession.type = want;
+      took = navigator.audioSession.type === 'playback';
+    } catch (e) {}
+    silentHow = !on ? null : took ? 'session' : 'track';
+    if (silentHow !== 'track') silentStop();
+  }
+  // The track can only start during a tap
+  function silentStart() {
+    silentMode();
+    if (silentHow !== 'track' || document.visibilityState !== 'visible') return;
+    try {
+      if (!silentTrack) { silentTrack = new Audio(silentWav()); silentTrack.loop = true; }
+      if (!silentTrack.paused) return;
+      const p = silentTrack.play();
+      if (p && p.catch) p.catch(() => { silentHow = 'failed'; });
+    } catch (e) { silentHow = 'failed'; }
+  }
+  function silentStop() {
+    try { if (silentTrack && !silentTrack.paused) silentTrack.pause(); } catch (e) {}
+  }
   function beep() {
     if (!actx || actx.state !== 'running') return;
     const t0 = actx.currentTime;
@@ -1756,14 +1948,14 @@ select.text-in { appearance: none; -webkit-appearance: none; background-image: l
       o.type = 'sine';
       o.frequency.value = i === 2 ? 1320 : 880;
       g.gain.setValueAtTime(0.0001, t0 + d);
-      g.gain.exponentialRampToValueAtTime(0.35, t0 + d + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.8, t0 + d + 0.02);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.18);
       o.connect(g).connect(actx.destination);
       o.start(t0 + d);
       o.stop(t0 + d + 0.2);
     });
   }
-  // Plays when the rest is over and when a timed set reaches its goal
+  // Plays when the rest is over
   function chime() {
     if (document.visibilityState !== 'visible') return;
     if (S.settings.sound) beep();
@@ -1773,7 +1965,7 @@ select.text-in { appearance: none; -webkit-appearance: none; background-image: l
     // A set being timed stops if its set or the workout is gone (deleted, or finished elsewhere)
     if (watch && !watchPos()) { stopSetTimer(); scheduleRender(); }
     const a = S.active;
-    if (!a) return;
+    if (!a) { if (Date.now() > soundTestUntil) quietAudio(); return; }
     const now = Date.now();
     const clock = fmtClock(now - a.start);
     document.querySelectorAll('[data-clock]').forEach((el) => { if (el.textContent !== clock) el.textContent = clock; });
@@ -1783,16 +1975,15 @@ select.text-in { appearance: none; -webkit-appearance: none; background-image: l
       if (now >= a.restEnd && !restBeeped) { restBeeped = true; chime(); }
       if (now - a.restEnd > 5000) { a.restEnd = null; a.restTotal = null; touchActive(); }
     }
-    if (watch && watch.goal && !watch.hit && now - watch.start >= watch.goal * 1000) { watch.hit = true; chime(); }
     updateRest();
     updateSetbar();
   }
 
   /* ---------- Set timer and metronome ----------
      Times a set of a timed exercise (a plank, a hang, a run). While it runs the metronome beeps
-     on every beat, higher on the first beat of each 10 seconds, and the chime plays when the
-     set reaches its goal: the time typed in the set, else last time's. Done logs the time and
-     checks the set off, which starts the rest timer. Kept on this device only. */
+     on every beat, higher on the first beat of each 10 seconds, the same before and after the
+     set's goal (the time typed in the set, else last time's); the bar shows the goal, with no
+     sound for it. Done checks the set off, which starts the rest timer. Kept on this device only. */
   let watch = null;
   let metroTimer = null;
   function watchPos() {
@@ -1816,7 +2007,7 @@ select.text-in { appearance: none; -webkit-appearance: none; background-image: l
     if (!s || s.done || watch) return;
     unlockAudio();
     const ph = placeholder(it, j, prevSets(it.ex));
-    watch = { set: s, start: Date.now(), goal: s.s > 0 ? s.s : ph.s > 0 ? ph.s : 0, hit: false, n: null, p: 0 };
+    watch = { set: s, start: Date.now(), goal: s.s > 0 ? s.s : ph.s > 0 ? ph.s : 0, n: null, p: 0 };
     // Starting the next set ends the rest
     if (a.restEnd) { a.restEnd = null; a.restTotal = null; touchActive(); }
     runMetronome();
@@ -1827,11 +2018,19 @@ select.text-in { appearance: none; -webkit-appearance: none; background-image: l
     clearInterval(metroTimer);
     metroTimer = null;
   }
+  // Done checks the set off with the time it already has (typed, or last time's) and leaves
+  // that time alone; the time on the clock is used only for a set that has no time at all
   function finishSetTimer() {
     const pos = watchPos();
     const secs = watch ? Math.round((Date.now() - watch.start) / 1000) : 0;
     stopSetTimer();
-    if (pos && secs > 0) { pos.it.sets[pos.j].s = secs; toggleDone(pos.i, pos.j); } else render();
+    if (!pos) { render(); return; }
+    const s = pos.it.sets[pos.j];
+    if (!(s.s > 0) && !(placeholder(pos.it, pos.j, prevSets(pos.it.ex)).s > 0)) {
+      if (secs <= 0) { render(); return; }
+      s.s = secs;
+    }
+    toggleDone(pos.i, pos.j);
   }
   function cancelSetTimer() {
     const was = watch;
@@ -1856,8 +2055,7 @@ select.text-in { appearance: none; -webkit-appearance: none; background-image: l
     while (watch.n * p < el + 0.3) {
       const t = watch.n * p;
       const accent = watch.n === 0 || Math.floor(t / 10 + 1e-9) > Math.floor((t - p) / 10 + 1e-9);
-      // The goal chime takes the place of the beat that lands on it
-      if (!(watch.goal && Math.abs(t - watch.goal) < 0.05)) click(actx.currentTime + Math.max(0, t - el), accent);
+      click(actx.currentTime + Math.max(0, t - el), accent);
       watch.n++;
     }
   }
@@ -2211,11 +2409,17 @@ select.text-in { appearance: none; -webkit-appearance: none; background-image: l
           h('div', { class: 'row' },
             h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: 'Default rest' }), h('span', { class: 'row-sub', text: 'Starts when you check off a set. Each exercise can have its own.' })),
             stepper('rest-default', st.rest, 0, 600, 15, (v) => { setSettings({ rest: v }); render(); }, (v) => (v ? fmtSecs(v) : 'Off'))),
-          toggleRow('Beep when rest ends', 'Also when a timed set reaches its goal. Plays while this page is open on screen.', st.sound, (v) => setSettings({ sound: v })),
-          toggleRow('Metronome', 'Beeps while you time a set, higher every 10 seconds.', st.metro, (v) => { setSettings({ metro: v }); if (watch) watch.n = null; }),
+          toggleRow('Beep when rest ends', 'Plays while this page is open on screen. On iPhone, Silent mode mutes it.', st.sound, (v) => setSettings({ sound: v })),
+          canPlaySilent ? toggleRow('Play in Silent mode', 'Beeps even with Silent mode on. While a workout is open, music from other apps may pause.', st.playSilent, (v) => {
+            setSettings({ playSilent: v });
+            if (S.active) unlockAudio(); else silentMode();
+          }) : null,
+          toggleRow('Metronome', 'Tap ▶ on a set of a timed exercise (plank, dead hang, cardio) to time it. Beeps every beat, higher every 10 seconds.', st.metro, (v) => { setSettings({ metro: v }); if (watch) watch.n = null; }),
           h('div', { class: 'row' },
             h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: 'Beats per minute' }), h('span', { class: 'row-sub', text: '60 is one beep a second.' })),
             stepper('bpm', st.bpm, 30, 180, 5, (v) => { setSettings({ bpm: v }); render(); }, (v) => String(v))),
+          h('button', { class: 'row', onclick: testSound }, icon('play'),
+            h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: 'Test sound' }), h('span', { class: 'row-sub', text: 'Plays the rest-over beeps, then four metronome beats.' }))),
           toggleRow('Keep the screen on', 'During a workout, so the timer stays in view.', st.wake, (v) => { setSettings({ wake: v }); if (v) requestWake(); else releaseWake(); }))),
       h('section', { class: 'sec' }, h('h2', { text: 'Your data' }),
         h('div', { class: 'list' },
@@ -2227,6 +2431,35 @@ select.text-in { appearance: none; -webkit-appearance: none; background-image: l
             h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: 'Export everything as JSON' }), h('span', { class: 'row-sub', text: 'Workouts, routines and exercises, to move to another app later' }))))),
       h('section', { class: 'sec' }, h('h2', { text: 'About this prototype' }),
         h('p', { class: 'hint', text: "LIFT runs in the browser, so the rest timer can only beep while this page is open on screen. It can't alert you from the lock screen or while you're in another app." })));
+  }
+
+  // Plays the sounds on demand and says whether the browser let them play, so you can tell a
+  // muted phone from a page that isn't allowed to make sound
+  function testSound(e) {
+    const sub = e.currentTarget.querySelector('.row-sub');
+    const say = (t) => { if (sub) sub.textContent = t; };
+    soundTestUntil = Date.now() + 5000;
+    unlockAudio();
+    if (!actx) { say("This browser can't play sound."); return; }
+    let tries = 0;
+    (function play() {
+      if (actx.state !== 'running') {
+        // Sound starts a moment after the tap
+        if (++tries < 10) { setTimeout(play, 100); return; }
+        say('The browser kept the sound off (it says “' + actx.state + '”). Tap again. If it stays off, close the page fully and open it again.');
+        return;
+      }
+      beep();
+      const t = actx.currentTime + 0.9;
+      for (let n = 0; n < 4; n++) click(t + n * 0.5, n === 0);
+      // The silent track's answer comes a moment after it starts
+      setTimeout(() => {
+        const how = S.settings.playSilent ? silentHow : null;
+        if (how === 'failed') say("Playing now, but this page wasn't allowed to play in Silent mode. Turn Silent mode off to hear it.");
+        else if (how) say('Playing now, set to play in Silent mode' + (how === 'track' ? ' using a silent background track' : '') + ". Hear nothing? Turn the volume up and check it isn't playing on headphones.");
+        else say("Playing now. Hear nothing? Turn off Silent mode, turn the volume up, and check it isn't playing on headphones.");
+      }, 300);
+    })();
   }
 
   // Exports
@@ -2307,7 +2540,14 @@ select.text-in { appearance: none; -webkit-appearance: none; background-image: l
   document.addEventListener('visibilitychange', () => {
     // A phone can close the page right after a change, so send what's waiting when it hides
     flushAll();
-    if (document.visibilityState === 'visible') { requestWake(); tick(); }
+    // The silent track would otherwise show as playing on the lock screen; the next tap restarts it
+    if (document.visibilityState !== 'visible') silentStop();
+    if (document.visibilityState === 'visible') {
+      // Where the browser allows it without a tap, the sound comes back with the page
+      try { if (actx && actx.state !== 'running' && actx.state !== 'closed') wakeAudio(); } catch (e) {}
+      requestWake();
+      tick();
+    }
   });
 
   function boot(hot) {
