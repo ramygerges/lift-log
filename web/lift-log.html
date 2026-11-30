@@ -1395,7 +1395,6 @@ select.text-in { appearance: none; -webkit-appearance: none; background-image: l
 
   function viewActive() {
     const a = S.active;
-    const routine = a.routine && S.routines[a.routine];
     return h('div', null,
       h('div', { class: 'abar' }, h('div', { class: 'wrap abar-in' },
         h('button', { class: 'icon-btn', 'aria-label': 'Minimize workout', onclick: () => { ui.view = 'tabs'; render(); } }, icon('chev')),
@@ -1406,7 +1405,7 @@ select.text-in { appearance: none; -webkit-appearance: none; background-image: l
           h('input', { id: 'wname', class: 'wname', value: a.name, 'aria-label': 'Workout name', autocomplete: 'off',
             oninput: (e) => { if (S.active) { S.active.name = e.target.value; touchActive(); } },
             onblur: (e) => { if (S.active && !S.active.name.trim()) { S.active.name = defaultName(S.active.start); e.target.value = S.active.name; touchActive(); } } }),
-          h('p', { class: 'ameta', text: 'Started ' + fmtHour(a.start) + (routine ? ' · from ' + routine.name : '') })),
+          h('p', { class: 'ameta', text: 'Started ' + fmtHour(a.start) })),
         a.items.length
           ? a.items.map((it, i) => exerciseCard(it, i))
           : h('div', { class: 'empty' }, h('p', { class: 'hint', text: 'Add the exercises you are doing. Checking off a set starts the rest timer.' })),
